@@ -38,7 +38,7 @@ if ($method === 'POST' && ($action === 'create' || $action === 'update')) {
     $luogo = str_field($b, 'luogo');
     $diagnosi = str_field($b, 'diagnosi');
     $esami = str_field($b, 'esami');
-    $farmaci = is_array($b['farmaci'] ?? null) ? $b['farmaci'] : [];
+    $farmaci = valida_farmaci_prontuario($pdo, is_array($b['farmaci'] ?? null) ? $b['farmaci'] : []);
     if ($nome === '') fail('Dai un nome al modulo (es. «Visita cefalea»)');
 
     if ($action === 'create') {

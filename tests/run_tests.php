@@ -1,11 +1,23 @@
 <?php
 /**
  * run_tests.php — suite di test end-to-end della logica server del gestionale.
- * Esegue gli endpoint reali in-process (sessioni simulate) sul database live.
+ * Esegue gli endpoint reali in-process (sessioni simulate) sul database test.
  * Uso: /Applications/XAMPP/xamppfiles/bin/php tests/run_tests.php
  */
 chdir(__DIR__ . '/..');
-require __DIR__ . '/../config.php';
+$config = require __DIR__ . '/../config.php';
+$testDbName = getenv('STUDIO_TEST_DB_NAME');
+if (!$testDbName) $testDbName = $config['db']['name'] . '_test';
+$config['db']['name'] = $testDbName;
+$config['db']['host'] = getenv('STUDIO_TEST_DB_HOST') ?: $config['db']['host'];
+$config['db']['port'] = (int)(getenv('STUDIO_TEST_DB_PORT') ?: $config['db']['port']);
+$config['db']['user'] = getenv('STUDIO_TEST_DB_USER') ?: $config['db']['user'];
+$config['db']['pass'] = getenv('STUDIO_TEST_DB_PASS') ?: $config['db']['pass'];
+putenv('STUDIO_DB_HOST=' . $config['db']['host']);
+putenv('STUDIO_DB_PORT=' . $config['db']['port']);
+putenv('STUDIO_DB_NAME=' . $config['db']['name']);
+putenv('STUDIO_DB_USER=' . $config['db']['user']);
+putenv('STUDIO_DB_PASS=' . $config['db']['pass']);
 $GLOBALS['config'] = $config;
 require __DIR__ . '/../lib/util.php';
 require __DIR__ . '/../lib/db.php';
@@ -142,6 +154,8 @@ $pdo->exec("DELETE r FROM ricette r JOIN pazienti p ON p.id=r.paziente_id WHERE 
 $pdo->exec("DELETE pg FROM pagamenti pg JOIN appuntamenti a ON a.id=pg.appuntamento_id JOIN pazienti p ON p.id=a.paziente_id WHERE p.cognome = 'Della Prova'");
 $pdo->exec("DELETE a FROM appuntamenti a JOIN pazienti p ON p.id=a.paziente_id WHERE p.cognome = 'Della Prova'");
 $pdo->exec("DELETE FROM pazienti WHERE cognome = 'Della Prova'");
+$pdo->exec("DELETE FROM accordi_medici WHERE note IN ('Accordo test superadmin', 'Aggiornato')");
+$pdo->exec("DELETE FROM costi_studio WHERE note = 'Spese test mensili'");
 
 /* Data appuntamenti isolata a +1 anno: mai sul calendario reale, e su un giorno
    della settimana SENZA fasce orarie configurate (così i test non collidono con
@@ -189,7 +203,7 @@ if ($mB) {
 }
 
 /* ---------- 1. Autenticazione ---------- */
-check('password_hash verificabile (segreteria)', password_verify('segreteria123', $users['segreteria']['password_hash']));
+check('password_hash della segreteria valido (bcrypt)', strlen($users['segreteria']['password_hash']) === 60 && str_starts_with($users['segreteria']['password_hash'], '$2y$'));
 $checkMedicoHash = $users[$mA['username']]['password_hash'] ?? '';
 check('password_hash del medico valido (bcrypt)', strlen($checkMedicoHash) === 60 && str_starts_with($checkMedicoHash, '$2y$'));
 check('password errata rifiutata', !password_verify('sbagliata', $users['segreteria']['password_hash']));

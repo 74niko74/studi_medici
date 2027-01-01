@@ -77,7 +77,7 @@
       <button data-tab="prenota" data-only="operativo"><svg class="ic"><use href="#i-plus"/></svg>Prenota</button>
       <button data-tab="ricette" data-only="operativo"><svg class="ic"><use href="#i-pill"/></svg>Ricette</button>
       <button data-tab="pazienti" data-only="operativo"><svg class="ic"><use href="#i-users"/></svg>Pazienti</button>
-      <button data-tab="calendario" data-only="operativo"><svg class="ic"><use href="#i-calendar"/></svg>Calendario</button>
+      <button data-tab="calendario"><svg class="ic"><use href="#i-calendar"/></svg>Calendario</button>
       <button data-tab="moduli" data-only="medico"><svg class="ic"><use href="#i-clipboard"/></svg>Moduli</button>
       <button data-tab="pagamenti" data-only="contabile"><svg class="ic"><use href="#i-card"/></svg>Contabilità</button>
       <button data-tab="accordi" data-only="superadmin"><svg class="ic"><use href="#i-hand"/></svg>Accordi</button>
@@ -145,6 +145,7 @@
           <h3><svg class="ic"><use href="#i-plus"/></svg> Nuova prenotazione</h3>
           <form id="form-prenota">
             <input type="hidden" name="slot">
+            <input type="hidden" name="stanza">
             <div class="row2">
               <label>Data <input type="date" name="data" required></label>
               <label>Durata (min)
@@ -454,16 +455,24 @@
         <div class="prontuario-container">
           <div class="filtri-prontuario">
             <label>Tipo <select id="prontuario-tipo"><option value="Tutti" selected>Tutti</option><option value="Farmaco">Farmaco</option><option value="Dispositivo medico">Dispositivo medico</option><option value="Parafarmaco">Parafarmaco</option><option value="Integratore">Integratore</option><option value="Dermocosmesi">Dermocosmesi</option></select></label>
+            <label>Fascia <select id="prontuario-fascia"><option value="Tutti" selected>Tutte</option><option value="A">Fascia A</option><option value="C">Fascia C</option></select></label>
             <label>Cerca <input type="text" id="prontuario-cerca" placeholder="Nome o principio attivo…"></label>
-            <button id="prontuario-importa" class="btn small">Importa CSV AIFA</button>
+            <button id="prontuario-importa" class="btn small">Importa CSV Ministero/AIFA</button>
+            <button id="prontuario-importa-atc" class="btn small">Importa anagrafica ATC</button>
+            <button id="prontuario-correlazione-atc" class="btn small">Correla ATC ai prodotti</button>
+            <button id="prontuario-sync-aifa" class="btn small">Sincronizza AIFA</button>
             <button id="prontuario-aggiungi" class="btn small">Aggiungi prodotto</button>
           </div>
+          <p class="hint">Scarica dal sito istituzionale AIFA il dataset dei farmaci, esportalo in formato CSV con le intestazioni originali e selezionalo qui sopra. La procedura conserva gli dati originali e separa automaticamente le fasce A/C e i codici AIC.</p>
           <div class="table-prontuario">
             <table>
               <thead>
                 <tr>
                   <th>Nome</th>
                   <th>Principio attivo</th>
+                  <th>Fascia</th>
+                  <th>Codice AIC</th>
+                  <th>ATC</th>
                   <th>Tipo</th>
                   <th></th>
                 </tr>
@@ -472,6 +481,8 @@
             </table>
           </div>
           <div id="prontuario-nota" class="muted"></div>
+          <div id="prontuario-paginazione" class="toolbar"></div>
+          <div id="prontuario-sync-status" class="hint"></div>
         </div>
       </div>
     </section>
@@ -790,6 +801,43 @@
   </form>
 </dialog>
 
+<dialog id="dlg-prodotto" class="dialog wide">
+  <h2 id="prodotto-dlg-title">Nuovo prodotto</h2>
+  <form id="form-prodotto">
+    <input type="hidden" name="id">
+    <div class="row2">
+      <label>Nome prodotto <input name="nome" required maxlength="150"></label>
+      <label>Tipo
+        <select name="tipo" required>
+          <option>Farmaco</option>
+          <option>Dispositivo medico</option>
+          <option>Parafarmaco</option>
+          <option>Integratore</option>
+          <option>Dermocosmesi</option>
+        </select>
+      </label>
+    </div>
+    <div class="row2">
+      <label>Principio attivo <input name="principio_attivo" maxlength="150"></label>
+      <label>Codice AIC <input name="codice_aic" maxlength="20"></label>
+    </div>
+    <div class="row2">
+      <label>Fascia <select name="fascia"><option value="">Non classificato</option><option value="A">Fascia A</option><option value="C">Fascia C</option><option value="H">Fascia H</option></select></label>
+      <label>Codice ATC <input name="atc" maxlength="20"></label>
+    </div>
+    <div class="row2">
+      <label>Forma farmaceutica <input name="forma" maxlength="100"></label>
+      <label>Confezione <input name="confezione" maxlength="150"></label>
+    </div>
+    <label>Ditta / titolare AIC <input name="ditta" maxlength="150"></label>
+    <p class="hint" id="prodotto-campi-farmaco">Per i farmaci sono consigliati principio attivo, AIC, fascia, forma, confezione e ATC.</p>
+    <div class="dlg-actions">
+      <button type="button" class="btn ghost" data-close>Annulla</button>
+      <button class="btn primary" type="submit">Salva prodotto</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlg-costo-studio" class="dialog wide">
   <h2 id="costo-dlg-title">Nuovo costo studio</h2>
   <form id="form-costo-studio">
@@ -860,6 +908,8 @@
   </form>
 </dialog>
 
-<script src="client/js/app.js?v=<?= filemtime(__DIR__.'/client/js/app.js') ?>"></script>
+<script src="client/js/core.js?v=<?= filemtime(__DIR__.'/client/js/core.js') ?>-<?= crc32(file_get_contents(__DIR__.'/client/js/core.js')) ?>"></script>
+<script src="client/js/app.js?v=<?= filemtime(__DIR__.'/client/js/app.js') ?>-<?= crc32(file_get_contents(__DIR__.'/client/js/app.js')) ?>"></script>
+<script src="client/js/prontuario.js?v=<?= filemtime(__DIR__.'/client/js/prontuario.js') ?>-<?= crc32(file_get_contents(__DIR__.'/client/js/prontuario.js')) ?>"></script>
 </body>
 </html>

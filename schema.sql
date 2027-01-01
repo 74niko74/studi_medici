@@ -64,8 +64,48 @@ CREATE TABLE IF NOT EXISTS pazienti (
 
 CREATE TABLE IF NOT EXISTS prodotti (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    nome VARCHAR(150) NOT NULL UNIQUE,
-    principio_attivo VARCHAR(150) NOT NULL DEFAULT ''
+    nome VARCHAR(255) NOT NULL UNIQUE,
+    principio_attivo VARCHAR(150) NOT NULL DEFAULT '',
+    tipo VARCHAR(30) NOT NULL DEFAULT 'Farmaco',
+    codice_aic VARCHAR(20) NOT NULL DEFAULT '',
+    fascia VARCHAR(10) NOT NULL DEFAULT '',
+    forma VARCHAR(100) NOT NULL DEFAULT '',
+    confezione VARCHAR(255) NOT NULL DEFAULT '',
+    ditta VARCHAR(255) NOT NULL DEFAULT '',
+    atc VARCHAR(20) NOT NULL DEFAULT '',
+    dati_origine JSON NULL,
+    INDEX idx_prodotti_fascia (fascia),
+    INDEX idx_prodotti_aic (codice_aic)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS anagrafica_atc (
+    codice VARCHAR(20) NOT NULL PRIMARY KEY,
+    descrizione VARCHAR(255) NOT NULL DEFAULT '',
+    livello TINYINT NOT NULL DEFAULT 0,
+    updated_at DATETIME NULL,
+    INDEX idx_atc_descrizione (descrizione)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sincronizzazioni_prontuario (
+    id TINYINT NOT NULL PRIMARY KEY,
+    ultima_sync DATETIME NULL,
+    stato VARCHAR(20) NOT NULL DEFAULT 'mai',
+    righe_atc INT NOT NULL DEFAULT 0,
+    righe_farmaci INT NOT NULL DEFAULT 0,
+    collegamenti_atc INT NOT NULL DEFAULT 0,
+    messaggio VARCHAR(255) NOT NULL DEFAULT '',
+    updated_at DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO sincronizzazioni_prontuario (id, stato) VALUES (1, 'mai');
+
+CREATE TABLE IF NOT EXISTS prodotto_atc (
+    prodotto_id INT NOT NULL,
+    codice_atc VARCHAR(20) NOT NULL,
+    PRIMARY KEY (prodotto_id, codice_atc),
+    INDEX idx_prodotto_atc_codice (codice_atc),
+    FOREIGN KEY (prodotto_id) REFERENCES prodotti(id) ON DELETE CASCADE,
+    FOREIGN KEY (codice_atc) REFERENCES anagrafica_atc(codice) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS appuntamenti (

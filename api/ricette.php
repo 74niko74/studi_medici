@@ -140,7 +140,7 @@ if ($method === 'POST' && $action === 'create') {
     $note = str_field($b, 'note');
     $data = valid_date($b['data'] ?? date('Y-m-d')) ?: date('Y-m-d');
     if ($diagnosi === '') fail('Indica la diagnosi');
-    $farmaci = $b['farmaci'] ?? [];
+    $farmaci = valida_farmaci_prontuario($pdo, is_array($b['farmaci'] ?? null) ? $b['farmaci'] : []);
     if (!is_array($farmaci) || !count(array_filter($farmaci, fn($f) => trim((string)($f['prodotto'] ?? '')) !== ''))) {
         fail('Inserisci almeno un medicinale');
     }
@@ -179,6 +179,7 @@ if ($method === 'POST' && $action === 'cartacea') {
 
     [$file, $orig] = salva_pdf($u, $paziente);
     $farmaci = is_array($b['farmaci'] ?? null) ? $b['farmaci'] : json_decode($b['farmaci'] ?? '[]', true);
+    $farmaci = valida_farmaci_prontuario($pdo, is_array($farmaci) ? $farmaci : []);
 
     $st = $pdo->prepare(
         'INSERT INTO ricette (paziente_id, medico_id, tipo, data, diagnosi, note, pdf_file, pdf_originale, created_by)

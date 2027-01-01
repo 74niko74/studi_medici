@@ -1,93 +1,8 @@
 /* Gestionale Studio Medico Polispecialistico — client AJAX */
 'use strict';
 
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const eur = n => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(Number(n) || 0);
-const fmtDate = iso => { const [y, m, d] = (iso || '').split('-'); return d ? `${d}/${m}/${y}` : ''; };
+/* Runtime condiviso definito in client/js/core.js */
 
-/* Date LOCALI: mai toISOString() per i giorni (shifta di un giorno con fusi tipo UTC+1) */
-const ymd = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-const oggi = () => ymd(new Date());
-
-/* Icone SVG (sprite in index.php) */
-const ico = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
-
-const state = {
-  utente: null, csrfToken: '', specialita: [], medici: [], prodotti: [],
-  calDate: null, calView: 'mese', calMedico: '', pazienteCorrente: null, payTab: 'insoluti'
-};
-state.calDate = oggi();
-const isContabileRole = u => u && ['segreteria', 'superadmin'].includes(u.ruolo);
-
-/* Palette colori per specialità (calendario, card, legenda) */
-const ROOM_COLORS = {};
-function specColor(spec) {
-  if (!spec) return '#64748b';
-  // palette ben distribuita: ogni specialità un colore proprio, distinguibile a colpo d'occhio
-  const map = {
-    'Neurologia':          '#0891b2',  // ciano
-    'Cardiologia':         '#dc2626',  // rosso
-    'Dermatologia':        '#9333ea',  // viola
-    'Ginecologia':         '#db2777',  // rosa
-    'Ortopedia':           '#2563eb',  // blu
-    'Oculistica':          '#d97706',  // ambra
-    'Pediatria':           '#16a34a',  // verde
-    'Otorinolaringoiatria':'#c026d3',  // magenta
-    'Medicina interna':    '#65a30d',  // lime
-    'Endocrinologia':      '#0d9488',  // verde acqua
-    'Urologia':            '#1d4ed8',  // blu scuro
-    'Gastroenterologia':   '#ea580c',  // arancio
-    'Psichiatria':         '#a21caf',  // fucsia
-    'Pneumologia':         '#4f46e5',  // indaco
-    'Reumatologia':        '#84cc16',  // verde lime
-    'Chirurgia':           '#78716c',  // grigio caldo
-    'Odontoiatria':        '#0ea5e9',  // azzurro
-    'Medicina del lavoro': '#a16207',  // ocra
-    // altre ambulatoriali richieste (elenco esteso in install.php)
-    'Allergologia':        '#ca8a04',  // senape
-    'Angiologia':          '#b91c1c',  // rosso scuro
-    'Nefrologia':          '#0369a1',  // azzurro petrolio
-    'Geriatria':           '#57534e',  // grigio pietra
-    'Malattie infettive e tropicali': '#9a3412',  // ruggine
-    'Medicina sportiva':   '#059669',  // smeraldo
-    'Medicina fisica e riabilitativa': '#7c3aed',  // viola acceso
-    'Neuropsichiatria infantile': '#e11d48'  // rosso lacca
-  };
-  if (!map[spec]) {
-    // hue deterministico dal nome: stessa specialità → stesso colore, diverse → quasi mai uguali
-    let h = 0;
-    for (let i = 0; i < spec.length; i++) h = (h * 31 + spec.charCodeAt(i)) % 360;
-    map[spec] = ROOM_COLORS[spec] = `hsl(${h} 60% 42%)`;
-  }
-  return map[spec];
-}
-
-/* Icone mediche per specialità */
-const SPEC_ICONS = {
-  Neurologia: 'brain', Cardiologia: 'heart', Dermatologia: 'hand',
-  Ginecologia: 'baby', Oculistica: 'eye', Ortopedia: 'bone',
-  Pediatria: 'baby', Otorinolaringoiatria: 'activity',
-  'Medicina interna': 'activity', Endocrinologia: 'flask',
-  Urologia: 'activity', Gastroenterologia: 'flask',
-  Psichiatria: 'brain', Pneumologia: 'activity', Reumatologia: 'bone',
-  Chirurgia: 'activity', Odontoiatria: 'pill',
-  'Medicina del lavoro': 'card',
-  // altre ambulatoriali richieste — icone scelte tra quelle dello sprite SVG
-  'Allergologia': 'pill', 'Angiologia': 'heart',
-  'Nefrologia': 'flask', 'Geriatria': 'users',
-  'Malattie infettive e tropicali': 'alert', 'Medicina sportiva': 'activity',
-  'Medicina fisica e riabilitativa': 'refresh', 'Neuropsichiatria infantile': 'baby'
-};
-function specIcon(spec) { return SPEC_ICONS[spec] || 'activity'; }
-
-/* Chip specialità colorata con icona medica */
-function chipSpec(spec) {
-  if (!spec) return '';
-  const c = specColor(spec);
-  return `<span class="spec" style="background:${c}1a;color:${c}">${ico(specIcon(spec))}${esc(spec)}</span>`;
-}
 
 /* ---------- Autocompletamento ricerca pazienti ---------- */
 const searchSuggestionTimers = {};
@@ -164,24 +79,6 @@ function attachPatientAutocomplete(inputId, suggestionsId, onSelect) {
   input.addEventListener('blur', () => setTimeout(() => box.classList.add('hidden'), 150));
 }
 
-/* ---------- API ---------- */
-async function api(path, opts = {}) {
-  const init = { credentials: 'same-origin', ...opts };
-  const method = (opts.json ? 'POST' : (opts.method || 'GET')).toUpperCase();
-  if (method === 'POST' && state.csrfToken) {
-    init.headers = { ...(init.headers || {}), 'X-CSRF-Token': state.csrfToken };
-  }
-  if (opts.json) { init.method = 'POST'; init.headers = { 'Content-Type': 'application/json', ...(init.headers || {}) }; init.body = JSON.stringify(opts.json); }
-  let res, data;
-  try {
-    res = await fetch('api/' + path, init);
-    data = await res.json();
-  } catch (e) { throw { error: 'Errore di rete: controlla che Apache e MySQL siano attivi' }; }
-  if (res.status === 401 && state.utente) { showLogin(); }
-  if (!res.ok || data.ok === false) throw data;
-  return data;
-}
-
 /* ---------- Login ---------- */
 function showLogin() {
   state.utente = null;
@@ -208,15 +105,17 @@ function showApp() {
   $$('.only-segreteria').forEach(el => el.classList.toggle('hidden', u.ruolo !== 'segreteria'));
   $$('.only-contabile').forEach(el => el.classList.toggle('hidden', !isContabileRole(u)));
   const calHint = $('#cal-hint');
-  if (calHint) calHint.textContent = u.ruolo === 'medico'
-    ? 'Clicca su uno slot libero per prenotare: vedrai solo le tue fasce orarie e potrai prenotare come te stesso.'
-    : 'Clicca su uno slot libero per prenotare. Le stanze sono condivise fra tutti i medici: un doppio incasso nella stessa sala viene bloccato.';
+  if (calHint) calHint.textContent = u.ruolo === 'superadmin'
+    ? 'Visualizzazione calendario in sola lettura: appuntamenti, medici, stanze e orari.'
+    : u.ruolo === 'medico'
+      ? 'Clicca su uno slot libero per prenotare: vedrai solo le tue fasce orarie e potrai prenotare come te stesso.'
+      : 'Clicca su uno slot libero per prenotare. Le stanze sono condivise fra tutti i medici: un doppio incasso nella stessa sala viene bloccato.';
   loadTabelle().then(() => {
   // ripristina la tab in cui si trovava l'utente prima del ricaricamento
   const salvata = location.hash.replace('#', '');
   const btn = $(`.tabs button[data-tab="${salvata}"]`);
   if (state.utente?.ruolo === 'superadmin') {
-    const consentita = ['accordi', 'costi', 'pagamenti', 'report', 'prontuario'].includes(salvata) ? salvata : 'accordi';
+    const consentita = ['accordi', 'costi', 'pagamenti', 'report', 'prontuario', 'calendario'].includes(salvata) ? salvata : 'accordi';
     switchTab(consentita);
   } else {
     switchTab(btn && !btn.classList.contains('hidden') ? salvata : 'home');
@@ -242,18 +141,12 @@ $('#btn-logout').addEventListener('click', async () => { await api('auth.php?act
 
 /* ---------- Tabelle di riferimento ---------- */
 async function loadTabelle() {
-  const [s, m, pr] = await Promise.all([
+  const [s, m] = await Promise.all([
     api('tabelle.php?action=specialita'),
-    api('tabelle.php?action=medici'),
-    api('prodotti.php?limit=500')
+    api('tabelle.php?action=medici')
   ]);
   state.specialita = s.specialita;
   state.medici = m.medici;
-  state.prodotti = pr.prodotti;
-  const dl = $('#prodotti-datalist') || (() => {
-    const d = document.createElement('datalist'); d.id = 'prodotti-datalist'; document.body.appendChild(d); return d;
-  })();
-  dl.innerHTML = state.prodotti.map(p => `<option value="${esc(p.nome)}">${esc(p.principio_attivo)}</option>`).join('');
   // select specialità (ricerca + form paziente)
   const opts = state.specialita.map(sp => `<option value="${sp.id}">${esc(sp.nome)}</option>`).join('');
   $('#pz-specialita').innerHTML = '<option value="">Tutte le specialità</option>' + opts;
@@ -270,6 +163,13 @@ async function loadTabelle() {
  * Se l'utente è un medico vede SOLO se stesso: il server comunque força il medico
  * all'utente loggato (appuntamenti e ricette), e così fasce e slot della scheda di
  * prenotazione vengono calcolati per il profilo giusto. */
+async function ensureProdotti() {
+  if (state.prodotti.length) return state.prodotti;
+  const r = await api('prodotti.php?limit=30&page=1');
+  state.prodotti = r.prodotti || [];
+  return state.prodotti;
+}
+
 function fillMediciSelects() {
   const medici = state.utente?.ruolo === 'medico'
     ? state.medici.filter(mm => mm.id === state.utente.id)
@@ -286,6 +186,7 @@ const DIALOG_ICONS = {
   'dlg-indisponibilita': 'alert', 'dlg-riprogramma': 'refresh', 'dlg-disponibilita': 'search',
   'dlg-pick-paziente': 'users', 'dlg-medico': 'user-plus', 'dlg-fascia': 'door',
   'dlg-costo-studio': 'card',
+  'dlg-prodotto': 'pill',
   'dlg-accordo': 'hand',
   'dlg-pagamento': 'euro'
 };
@@ -304,14 +205,17 @@ $$('dialog.dialog').forEach(d => {
 });
 
 /* ---------- Tab ---------- */
+const tabLoaded = new Set();
 function switchTab(name) {
   $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   $$('.tab-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + name));
   try { history.replaceState(null, '', '#' + name); } catch (e) {}
+  const cacheable = ['pazienti', 'ricette', 'calendario', 'moduli', 'pagamenti', 'studio', 'medici', 'report', 'accordi', 'costi'];
+  if (cacheable.includes(name) && tabLoaded.has(name)) return;
   if (name === 'pazienti') renderPazienti();
   if (name === 'prenota') renderPrenota();
   if (name === 'ricette') renderPrescrizioni();
-  if (name === 'prontuario') { if (state.utente?.ruolo === 'segreteria') return switchTab('home'); renderProntuario(); }
+  if (name === 'prontuario') { if (state.utente?.ruolo === 'segreteria') return switchTab('home'); reloadProntuario(); }
   if (name === 'calendario') renderCalendario();
   if (name === 'moduli') renderModuli();
   if (name === 'pagamenti') renderPagamenti();
@@ -321,6 +225,7 @@ function switchTab(name) {
   if (name === 'accordi') renderAccordi();
   if (name === 'costi') renderCostiStudio();
   if (name === 'home') renderDashboard();
+  if (cacheable.includes(name)) tabLoaded.add(name);
 }
 
 /* ================= DASHBOARD «Oggi» ================= */
@@ -477,6 +382,7 @@ $$('.tabs button').forEach(b => b.addEventListener('click', () => switchTab(b.da
 
 /* ================= MODULI preformati (medici) ================= */
 async function renderModuli() {
+  await ensureProdotti();
   const r = await api('moduli.php?action=list');
   state.moduli = r.moduli;
   $('#mod-tbody').innerHTML = r.moduli.map(m => `
@@ -770,17 +676,84 @@ $('#pz-back').addEventListener('click', () => {
   renderPazienti();
 });
 
-/* ---------- Editor farmaci (condiviso) ---------- */
+/* ---------- Editor farmaci con suggerimenti dal Prontuario ---------- */
+const farmacoTimers = new WeakMap();
+
+function initFarmacoAutocomplete(input) {
+  if (!input || input.dataset.autocompleteReady) return;
+  input.dataset.autocompleteReady = '1';
+  input.setAttribute('autocomplete', 'off');
+
+  const box = document.createElement('div');
+  box.className = 'farmaco-autocomplete hidden';
+  input.parentElement.appendChild(box);
+
+  let activeIndex = -1;
+  const hide = () => { box.classList.add('hidden'); box.innerHTML = ''; activeIndex = -1; };
+
+  const search = async () => {
+    const q = input.value.trim();
+    if (q.length < 2) { hide(); return; }
+    try {
+      const r = await api(`prodotti.php?limit=30&page=1&q=${encodeURIComponent(q)}`);
+      const rows = r.prodotti || [];
+      activeIndex = -1;
+      box.innerHTML = rows.map((p, i) => `
+        <button type="button" class="farmaco-autocomplete-item" data-index="${i}">
+          <b>${esc(p.nome)}</b>
+          <small>${esc(p.principio_attivo || 'Principio attivo non indicato')} · ${esc(p.fascia || 'Fascia non indicata')} · ${esc(p.tipo || 'Farmaco')}</small>
+        </button>`).join('') || '<div class="farmaco-autocomplete-empty">Nessun prodotto nel Prontuario.</div>';
+      box.classList.remove('hidden');
+      $$('.farmaco-autocomplete-item', box).forEach(item => {
+        item.addEventListener('mousedown', e => {
+          e.preventDefault();
+          input.value = rows[+item.dataset.index].nome;
+          hide();
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      });
+    } catch (e) {
+      hide();
+    }
+  };
+
+  input.addEventListener('input', () => {
+    clearTimeout(farmacoTimers.get(input));
+    farmacoTimers.set(input, setTimeout(search, 300));
+  });
+  input.addEventListener('keydown', e => {
+    const items = $$('.farmaco-autocomplete-item', box);
+    if (!items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      activeIndex = e.key === 'ArrowDown'
+        ? Math.min(activeIndex + 1, items.length - 1)
+        : Math.max(activeIndex - 1, 0);
+      items.forEach((item, i) => item.classList.toggle('active', i === activeIndex));
+      items[activeIndex]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && activeIndex >= 0) {
+      e.preventDefault();
+      input.value = items[activeIndex].querySelector('b').textContent;
+      hide();
+    } else if (e.key === 'Escape') {
+      hide();
+    }
+  });
+  input.addEventListener('blur', () => setTimeout(hide, 150));
+}
+
 function addFarmacoRow(sel, val = {}) {
   const row = document.createElement('div');
   row.className = 'farmaco-row';
   row.innerHTML = `
-    <label>Prodotto<input name="prodotto" list="prodotti-datalist" placeholder="es. Tachipirina"></label>
+    <label>Prodotto<input name="prodotto" placeholder="Cerca nel Prontuario…"></label>
     <label>Dosaggio<input name="dosaggio" placeholder="500 mg"></label>
     <label>Quantità<input name="quantita" placeholder="1 confezione"></label>
     <label>Istruzioni<input name="istruzioni" placeholder="1 cp 3 volte al dì"></label>
     <button type="button" class="btn danger small icon-only" title="Rimuovi farmaco" aria-label="Rimuovi farmaco">${ico('x')}</button>`;
-  row.querySelector('[name="prodotto"]').value = val.prodotto || '';
+  const prodottoInput = row.querySelector('[name="prodotto"]');
+  prodottoInput.value = val.prodotto || '';
+  initFarmacoAutocomplete(prodottoInput);
   row.querySelector('[name="dosaggio"]').value = val.dosaggio || '';
   row.querySelector('[name="quantita"]').value = val.quantita || '';
   row.querySelector('[name="istruzioni"]').value = val.istruzioni || '';
@@ -994,8 +967,8 @@ async function renderCalGiorno() {
       html += `
         <div class="cal-ev ${a.stato === 'annullato' ? 'annullato' : ''} ${a.stato === 'da_confermare' ? 'da-confermare' : ''}" data-id="${a.id}"
              style="top:${top}px;height:${h}px;background:${specColor(a.specialita)}">
-          <b>${ico(specIcon(a.specialita))} ${a.ora.slice(0, 5)} ${esc(a.paz_cognome ? a.paz_cognome + ' ' + a.paz_nome : '—')}</b>
-          <span class="evmeta">${esc(a.medico)}${a.motivo ? ' · ' + esc(a.motivo) : ''}${badgeStato}${insoluto ? `<span class="paywarn">insoluto</span>` : ''}</span>
+          <b>${ico(specIcon(a.specialita))} ${a.ora.slice(0, 5)} · Stanza ${room} · ${esc(a.paz_cognome ? a.paz_cognome + ' ' + a.paz_nome : '—')}</b>
+          <span class="evmeta">Medico: ${esc(a.medico)}${a.motivo ? ' · ' + esc(a.motivo) : ''}${badgeStato}${insoluto ? `<span class="paywarn">insoluto</span>` : ''}</span>
         </div>`;
     });
     html += `</div>`;
@@ -1013,6 +986,10 @@ async function renderCalGiorno() {
       ? '<span class="leg"><span class="dot" style="background:rgba(72,187,120,.35)"></span>verde tenue = disponibilità settimanali del medico selezionato (fascia oraria · stanza)</span>'
       : '');
   $$('#cal-grid .cal-ev').forEach(ev => ev.addEventListener('click', e => { e.stopPropagation(); openAppuntamento(+ev.dataset.id); }));
+  if (state.utente?.ruolo === 'superadmin') {
+    $$('#cal-grid .cal-slot').forEach(slot => { slot.style.pointerEvents = 'none'; });
+    $('#btn-new-app')?.classList.add('hidden');
+  }
 }
 
 $('#btn-new-app').addEventListener('click', () => { switchTab('prenota'); });
@@ -1045,7 +1022,15 @@ async function refreshPrenotaMedici() {
     ? state.medici.filter(m => m.id === state.utente.id)
     : state.medici.filter(m => medicoAttivo(m));
   const compatibili = m => fasceGiorno.filter(x => (!x.specialita_id || +x.specialita_id === +m.specialita_id) && (!x.medico_id || +x.medico_id === +m.id));
-  const disponibili = fasceGiorno.length ? base.filter(m => compatibili(m).length) : base;
+  const checks = await Promise.all(base.map(async m => {
+    try {
+      const r = await api(`appuntamenti.php?action=disponibilita&from=${encodeURIComponent(data)}&giorni=1&durata_min=${+(f.durata_min.value || 30)}&medico_id=${m.id}`);
+      const slots = r.giorni?.[0]?.slots || [];
+      return slots.length ? m : null;
+    } catch (e) { return null; }
+  }));
+  if (tok !== _prTok) return;
+  const disponibili = checks.filter(Boolean);
   const sel = f.medico_id;
   const medPre = sel.value;
   if (state.utente?.ruolo === 'medico') {
@@ -1078,6 +1063,7 @@ async function refreshPrenotaSlot() {
   const selKey = f.slot.value;
   if (!slots.length) {
     grid.innerHTML = `<span class="hint">Nessuno slot libero il ${fmtDate(f.data.value)} per questo medico${state.calDate && f.data.value < oggi() ? ' (data passata)' : ''}.</span>`;
+    f.stanza.value = '';
     nascondiBanner();
   } else {
     // un solo riquadro grande sopra la riga degli slot: stanza/e, colore della specialità del medico scelto
@@ -1086,12 +1072,29 @@ async function refreshPrenotaSlot() {
     const stanze = [...new Set(slots.map(s => +s.stanza))].sort((a, b) => a - b);
     const banner = $('#pr-stanza-banner');
     if (banner) {
+      let fasciaTesto = '';
+      const med = state.medici.find(m => String(m.id) === f.medico_id.value);
+      if (med) {
+        try {
+          const rf = await api('studi.php?action=fasce');
+          const wd = (((new Date(f.data.value + 'T12:00:00')).getDay() + 6) % 7) + 1;
+          const finestre = rf.fasce.filter(x => stanze.includes(+x.stanza)
+            && +x.giorno_settimana === wd
+            && (!x.specialita_id || +x.specialita_id === +med.specialita_id)
+            && (!x.medico_id || +x.medico_id === +med.id));
+          fasciaTesto = finestre.length
+            ? ' · ' + [...new Set(finestre.map(x => `St.${x.stanza} ${x.ora_inizio.slice(0,5)}–${x.ora_fine.slice(0,5)}`))].join(', ')
+            : '';
+        } catch (e) { /* senza fasce resta solo la stanza */ }
+      }
       banner.innerHTML = stanze.length === 1
-        ? `Stanza ${stanze[0]}`
+        ? `Stanza ${stanze[0]}${fasciaTesto}`
         : stanze.map(s => `Stanza ${s}`).join('  ·  ');
       banner.classList.toggle('hidden', !stanze.length);
       banner.style.background = col;
     }
+    if (stanze.length === 1) f.stanza.value = String(stanze[0]);
+    else f.stanza.value = '';
     grid.innerHTML = slots.map(s => {
       const key = `${s.ora}|${s.stanza}`;
       return `<button type="button" class="slot-btn${key === selKey ? ' sel' : ''}" data-key="${key}">${s.ora}</button>`;
@@ -1146,7 +1149,10 @@ $('#pr-slots').addEventListener('click', e => {
   const b = e.target.closest('.slot-btn');
   if (!b) return;
   $$('#pr-slots .slot-btn').forEach(x => x.classList.toggle('sel', x === b));
-  $('#form-prenota').slot.value = b.dataset.key;
+  const f = $('#form-prenota');
+  f.slot.value = b.dataset.key;
+  const [, stanza] = b.dataset.key.split('|');
+  f.stanza.value = stanza || '';
   updateRiepilogoPrenota();
 });
 
@@ -1236,8 +1242,9 @@ async function renderCalMese() {
         <div class="giorno-num">${dd.getDate()}</div>
         ${evs.slice(0, 3).map(a => `
           <div class="cal-mese-ev ${a.stato === 'annullato' ? 'annullato' : ''}" data-id="${a.id}"
-               style="background:${specColor(a.specialita)}" title="Stanza ${a.stanza} · ${esc(a.medico)} · ${a.ora.slice(0,5)}">
-            ${a.ora.slice(0, 5)} ${esc(a.paz_cognome || '—')}${+a.importo > +a.pagato ? ' €' : ''}
+               style="background:${specColor(a.specialita)}" title="${a.ora.slice(0,5)} · Stanza ${a.stanza} · ${esc(a.medico)}">
+            <b>${a.ora.slice(0, 5)} · St. ${a.stanza}</b>
+            <span>${esc(a.medico)}${+a.importo > +a.pagato ? ' · insoluto' : ''}</span>
           </div>`).join('')}
         ${nAltri ? `<div class="cal-mese-altro">+${nAltri} altre</div>` : ''}
       </div>`;
@@ -1315,11 +1322,21 @@ async function refreshAppOrari(prefer = {}) {
       (specIds.length === 1 && specIds[0] ? +m.specialita_id === specIds[0] : true)
       && (medIds.length === 1 && medIds[0] ? +m.id === medIds[0] : true));
   }
-  // in modifica il medico dell'appuntamento resta sempre selezionabile, anche senza fascia
+  // In modifica i medici sono effettivamente disponibili per data, fascia e occupazione.
+  // Il medico corrente resta preselezionato solo se l'API gli trova ancora uno slot valido.
+  const availabilityChecks = await Promise.all(disponibili.map(async m => {
+    try {
+      const slotR = await api(`appuntamenti.php?action=disponibilita&from=${encodeURIComponent(data)}&giorni=1&durata_min=${dur}&medico_id=${m.id}${f.dataset.editId ? `&escludi=${encodeURIComponent(f.dataset.editId)}` : ''}`);
+      const slots = slotR.giorni?.[0]?.slots || [];
+      return slots.length ? m : null;
+    } catch (e) { return null; }
+  }));
+  if (tok !== _appOrariTok) return;
+  disponibili = availabilityChecks.filter(Boolean);
   const editMed = f.dataset.editId ? (+medPre || 0) : 0;
-  if (editMed && !disponibili.some(m => +m.id === editMed)) {
+  if (editMed && medPre && !disponibili.some(m => +m.id === editMed)) {
     const mm = state.medici.find(m => +m.id === editMed);
-    if (mm && medicoAttivo(mm)) disponibili.push(mm);
+    if (mm && medPre === String(mm.id)) selM.value = '';
   }
 
   if (state.utente?.ruolo !== 'medico') {
@@ -1335,7 +1352,8 @@ async function refreshAppOrari(prefer = {}) {
         disponibili.map(mm => `<option value="${mm.id}">${esc(mm.nome_completo)} — ${esc(mm.specialita || 'specialità non indicata')} · ${lblFasce(mm)}</option>`).join('');
     }
   }
-  if (medPre && [...selM.options].some(o => o.value === medPre)) selM.value = medPre;
+  const canPreselect = medPre && [...selM.options].some(o => o.value === medPre);
+  if (canPreselect && disponibili.some(m => +m.id === +medPre)) selM.value = medPre;
 
   const medico = state.medici.find(m => m.id === +selM.value);
   if (!medico) {
@@ -1509,8 +1527,13 @@ async function openAppuntamentoEdit(id, preloaded = null) {
   const f = $('#form-appuntamento');
   $('#app-dlg-title').textContent = 'Modifica appuntamento — ' + fmtDate(a.data);
   f.id.value = a.id;
-  f.data.value = a.data; f.ora.value = a.ora; f.durata_min.value = a.durata_min;
-  f.stanza.value = a.stanza; f.medico_id.value = a.medico_id;
+  f.data.value = a.data;
+  f.ora.innerHTML = `<option value="${a.ora.slice(0, 5)}">${a.ora.slice(0, 5)} · orario attuale</option>`;
+  f.ora.value = a.ora.slice(0, 5);
+  f.durata_min.value = a.durata_min;
+  f.stanza.innerHTML = '<option value="1">Stanza 1</option><option value="2">Stanza 2</option><option value="3">Stanza 3</option>';
+  f.stanza.value = String(a.stanza);
+  f.medico_id.value = a.medico_id;
   f.motivo.value = a.motivo; f.stato.value = a.stato; f.importo.value = a.importo;
   await api('tabelle.php?action=medici').then(r => { state.medici = r.medici; fillMediciSelects(); });
   f.medico_id.value = a.medico_id;
@@ -1567,6 +1590,10 @@ $('#form-appuntamento').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target;
   const isNew = !f.id.value;
+  if (isNew && !f.paziente_id.value) { alert('Seleziona il paziente'); return; }
+  if (!f.medico_id.value) { alert('Seleziona il medico'); return; }
+  if (!f.ora.value) { alert('Seleziona l\'orario'); return; }
+  if (!f.stanza.value) { alert('Seleziona la stanza'); return; }
   const json = {
     id: f.id.value, data: f.data.value, ora: f.ora.value, durata_min: +f.durata_min.value,
     stanza: +f.stanza.value, medico_id: +f.medico_id.value, paziente_id: f.paziente_id.value ? +f.paziente_id.value : null,
@@ -1578,6 +1605,24 @@ $('#form-appuntamento').addEventListener('submit', async e => {
     state.calDate = json.data;
     renderCalendario();
   } catch (err) { alert(err.error); }
+});
+
+/* Modifica appuntamento: ogni cambio data, medico, stanza o durata ricalcola valori disponibili. */
+$('#form-appuntamento [name="data"]')?.addEventListener('change', e => {
+  const f = $('#form-appuntamento');
+  if (f.dataset.editId) refreshAppOrari({ stanza: f.stanza.value, ora: '' });
+});
+$('#form-appuntamento [name="medico_id"]')?.addEventListener('change', e => {
+  const f = $('#form-appuntamento');
+  if (f.dataset.editId) refreshAppOrari({ stanza: f.stanza.value, ora: f.ora.value });
+});
+$('#form-appuntamento [name="durata_min"]')?.addEventListener('change', e => {
+  const f = $('#form-appuntamento');
+  refreshAppOrari({ stanza: f.stanza.value, ora: f.ora.value });
+});
+$('#form-appuntamento [name="stanza"]')?.addEventListener('change', e => {
+  const f = $('#form-appuntamento');
+  refreshAppOrari({ stanza: e.target.value, ora: f.ora.value });
 });
 
 /* ---------- Indisponibilità medico e riprogrammazione ---------- */
@@ -2407,6 +2452,7 @@ attachPatientAutocomplete('rx-search', 'rx-search-suggestions', renderPrescrizio
 }));
 
 async function renderPrescrizioni() {
+  await ensureProdotti();
   const p = new URLSearchParams({
     action: 'elenco', q: $('#rx-search').value.trim(), tipo: $('#rx-tipo').value,
     specialita_id: $('#rx-specialita').value, da: $('#rx-da').value, a: $('#rx-a').value
@@ -2800,98 +2846,6 @@ function gdfInitPad() {
   });
 }
 
-/* ================= PRONTUARIO PRODOTTI ================= */
-function renderProntuario() {
-  // Carica tutti i prodotti dallo stato globale
-  const prodotti = state.prodotti || [];
-  
-  // Filtra per tipo
-  const tipoFiltro = $('#prontuario-tipo') ? $('#prontuario-tipo').value : 'Tutti';
-  
-  // Filtra per ricerca
-  const cercaTesto = $('#prontuario-cerca') ? $('#prontuario-cerca').value.trim().toLowerCase() : '';
-  
-  let filtrati = prodotti;
-  
-  if (tipoFiltro !== 'Tutti') {
-    filtrati = filtrati.filter(p => p.tipo === tipoFiltro);
-  }
-  
-  if (cercaTesto) {
-    filtrati = filtrati.filter(p =>
-      p.nome.toLowerCase().includes(cercaTesto) ||
-      (p.principio_attivo && p.principio_attivo.toLowerCase().includes(cercaTesto))
-    );
-  }
-  
-  // Renderizza la tabella
-  const tbody = $('#prontuario-body');
-  if (!tbody) return;
-  
-  if (filtrati.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="muted">Nessun prodotto trovato.</td></tr>`;
-    $('#prontuario-nota').textContent = 'Nessun prodotto corrisponde ai filtri';
-    return;
-  }
-  
-  tbody.innerHTML = filtrati.map(p => `
-    <tr>
-      <td>${esc(p.nome)}</td>
-      <td>${esc(p.principio_attivo || '')}</td>
-      <td><span class="badge ${p.tipo}">${esc(p.tipo)}</span></td>
-      <td>
-        <button class="btn small" data-id="${p.id}" data-action="modifica">Modifica</button>
-        <button class="btn small danger" data-id="${p.id}" data-action="elimina">Elimina</button>
-      </td>
-    </tr>
-  `).join('');
-  
-  // Nota informativa
-  $('#prontuario-nota').textContent = `${filtrati.length} prodotto${filtrati.length !== 1 ? 'i' : ''} ${tipoFiltro !== 'Tutti' ? 'del tipo ' + tipoFiltro : ''} ${cercaTesto ? 'che contengono \"' + cercaTesto + '\"' : ''}`;
-  
-  // Event listeners per modifica/elimina
-  $$('#prontuario-body button[data-action="modifica"]').forEach(b => {
-    b.addEventListener('click', () => {
-      const p = prodotti.find(x => +x.id === +b.dataset.id);
-      if (p) {
-        $('#prontuario-tipo').value = p.tipo;
-        $('#prontuario-cerca').value = p.nome;
-        renderProntuario(); // Ricarica con i nuovi filtri
-      }
-    });
-  });
-  
-  $$('#prontuario-body button[data-action="elimina"]').forEach(b => {
-    b.addEventListener('click', () => {
-      if (confirm('Sei sicuro di voler eliminare questo prodotto?')) {
-        // TODO: chiamare API per eliminare
-        alert('Funzionalità di eliminazione da implementare');
-        renderProntuario();
-      }
-    });
-  });
-  
-  // Importa CSV
-  $('#prontuario-importa').addEventListener('click', () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.csv';
-    input.click();
-    input.addEventListener('change', async e => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const formData = new FormData();
-      formData.append('csv', file);
-      try {
-        const r = await api('prodotti.php?action=importa', { body: formData, headers: { 'Content-Type': 'multipart/form-data' } });
-        alert('Importato ' + r.importati + ' prodotti, ' + r.errore + ' errori');
-        renderProntuario();
-      } catch (err) {
-        alert(err.error || 'Errore durante l\'importazione');
-      }
-    });
-  });
-}
 
 /* ================= FINE PRONTUARIO ================= */
 

@@ -16,15 +16,14 @@ function periodo_date(?string $da, ?string $a): ?array {
     return [$da, $a];
 }
 
-function accordo_vigente(PDO $pdo, int $medicoId, string $data): ?array {
-    $st = $pdo->prepare(
-        'SELECT tipo, percentuale, importo_fisso
-         FROM accordi_medici
-         WHERE medico_id=? AND attivo=1 AND data_inizio<=?
-           AND (data_fine IS NULL OR data_fine>=?)
-         ORDER BY data_inizio DESC, id DESC LIMIT 1');
-    $st->execute([$medicoId, $data, $data]);
-    return $st->fetch() ?: null;
+function accordo_vigente(array $accordi, string $data): ?array {
+    foreach ($accordi as $accordo) {
+        if ($accordo['data_inizio'] <= $data
+            && (!$accordo['data_fine'] || $accordo['data_fine'] >= $data)) {
+            return $accordo;
+        }
+    }
+    return null;
 }
 
 function calcola_report(PDO $pdo, int $medicoId, string $da, string $a): array {
@@ -81,6 +80,15 @@ function calcola_report(PDO $pdo, int $medicoId, string $da, string $a): array {
     $st->execute([$medicoId, $da, $a]);
     $appuntamenti = $st->fetchAll();
 
+    $st = $pdo->prepare(
+        'SELECT tipo, percentuale, importo_fisso, data_inizio, data_fine
+         FROM accordi_medici
+         WHERE medico_id=? AND attivo=1
+           AND data_inizio<=? AND (data_fine IS NULL OR data_fine>=?)
+         ORDER BY data_inizio DESC, id DESC');
+    $st->execute([$medicoId, $a, $da]);
+    $accordi = $st->fetchAll();
+
     $fatturato = 0.0;
     $incassato = 0.0;
     $insoluto = 0.0;
@@ -94,7 +102,7 @@ function calcola_report(PDO $pdo, int $medicoId, string $da, string $a): array {
         $importo = round((float)$app['importo'], 2);
         $pagato = round((float)$app['pagato'], 2);
         $residuo = round(max(0, $importo - $pagato), 2);
-        $accordo = accordo_vigente($pdo, $medicoId, $app['data']);
+        $accordo = accordo_vigente($accordi, $app['data']);
 
         $tipo = $accordo['tipo'] ?? 'percentuale';
         $percentuale = round((float)($accordo['percentuale'] ?? 0), 2);
@@ -139,7 +147,7 @@ function calcola_report(PDO $pdo, int $medicoId, string $da, string $a): array {
         ];
     }
 
-    $accordoMensile = accordo_vigente($pdo, $medicoId, $a);
+    $accordoMensile = accordo_vigente($accordi, $a);
     $tipoMensile = $accordoMensile['tipo'] ?? '';
     $fissoMensile = $tipoMensile === 'fisso' || $tipoMensile === 'misto'
         ? round((float)($accordoMensile['importo_fisso'] ?? 0), 2)

@@ -41,6 +41,92 @@ try {
     }
     $messages[] = 'Tabelle create (CREATE TABLE IF NOT EXISTS).';
 
+    // Migrazione: tipo del prodotto nel prontuario
+    $hasTipoProdotto = $pdo->query("SELECT COUNT(*) c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{$c['name']}' AND TABLE_NAME = 'prodotti' AND COLUMN_NAME = 'tipo'")->fetch()['c'];
+    if (!$hasTipoProdotto) {
+        $pdo->exec("ALTER TABLE prodotti ADD COLUMN tipo VARCHAR(30) NOT NULL DEFAULT 'Farmaco'");
+        $messages[] = 'Aggiunta colonna tipo ai prodotti.';
+    }
+
+    // Migrazione: dati ufficiali prodotti AIFA nel prontuario
+    $colonneProdotti = [
+        'codice_aic' => "VARCHAR(20) NOT NULL DEFAULT ''",
+        'fascia' => "VARCHAR(10) NOT NULL DEFAULT ''",
+        'forma' => "VARCHAR(100) NOT NULL DEFAULT ''",
+        'confezione' => "VARCHAR(150) NOT NULL DEFAULT ''",
+        'ditta' => "VARCHAR(150) NOT NULL DEFAULT ''",
+        'atc' => "VARCHAR(20) NOT NULL DEFAULT ''",
+        'dati_origine' => 'JSON NULL',
+    ];
+    foreach ($colonneProdotti as $colonna => $definizione) {
+        $presente = $pdo->query("SELECT COUNT(*) c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{$c['name']}' AND TABLE_NAME = 'prodotti' AND COLUMN_NAME = '$colonna'")->fetch()['c'];
+        if (!$presente) {
+            $pdo->exec("ALTER TABLE prodotti ADD COLUMN $colonna $definizione");
+            $messages[] = 'Aggiunta colonna prodotti ' . $colonna . '.';
+        }
+    }
+
+    // Migrazione: anagrafica ATC separata e correlazione molti-a-molti con i prodotti
+    $hasAtc = $pdo->query("SELECT COUNT(*) c FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{$c['name']}' AND TABLE_NAME = 'anagrafica_atc'")->fetch()['c'];
+    if (!$hasAtc) {
+        $pdo->exec("CREATE TABLE anagrafica_atc (
+            codice VARCHAR(20) NOT NULL PRIMARY KEY,
+            descrizione VARCHAR(255) NOT NULL DEFAULT '',
+            livello TINYINT NOT NULL DEFAULT 0,
+            updated_at DATETIME NULL,
+            INDEX idx_atc_descrizione (descrizione)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $messages[] = 'Aggiunta anagrafica ATC.';
+    }
+
+    $hasProdottoAtc = $pdo->query("SELECT COUNT(*) c FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{$c['name']}' AND TABLE_NAME = 'prodotto_atc'")->fetch()['c'];
+    if (!$hasProdottoAtc) {
+        $pdo->exec("CREATE TABLE prodotto_atc (
+            prodotto_id INT NOT NULL,
+            codice_atc VARCHAR(20) NOT NULL,
+            PRIMARY KEY (prodotto_id, codice_atc),
+            INDEX idx_prodotto_atc_codice (codice_atc),
+            FOREIGN KEY (prodotto_id) REFERENCES prodotti(id) ON DELETE CASCADE,
+            FOREIGN KEY (codice_atc) REFERENCES anagrafica_atc(codice) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $messages[] = 'Aggiunta correlazione prodotti-ATC.';
+    }
+
+    // Migrazione: denominazioni ufficiali AIFA possono superare 150 caratteri
+    $lunghezzaNome = (int)$pdo->query("SELECT CHARACTER_MAXIMUM_LENGTH lunghezza FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='{$c['name']}' AND TABLE_NAME='prodotti' AND COLUMN_NAME='nome'")->fetch()['lunghezza'];
+    if ($lunghezzaNome > 0 && $lunghezzaNome < 255) {
+        $pdo->exec('ALTER TABLE prodotti MODIFY nome VARCHAR(255) NOT NULL UNIQUE');
+        $messages[] = 'Aumentata dimensione nome prodotti a 255 caratteri.';
+    }
+
+    foreach ([
+        'confezione' => 'VARCHAR(255) NOT NULL DEFAULT \"\"',
+        'ditta' => 'VARCHAR(255) NOT NULL DEFAULT \"\"',
+    ] as $colonna => $definizione) {
+        $lunghezza = (int)$pdo->query("SELECT CHARACTER_MAXIMUM_LENGTH lunghezza FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='{$c['name']}' AND TABLE_NAME='prodotti' AND COLUMN_NAME='$colonna'")->fetch()['lunghezza'];
+        if ($lunghezza > 0 && $lunghezza < 255) {
+            $pdo->exec("ALTER TABLE prodotti MODIFY $colonna $definizione");
+            $messages[] = 'Aumentata dimensione ' . $colonna . ' prodotti.';
+        }
+    }
+
+    // Migrazione: stato sincronizzazione automatica del Prontuario
+    $hasSyncProntuario = $pdo->query("SELECT COUNT(*) c FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{$c['name']}' AND TABLE_NAME = 'sincronizzazioni_prontuario'")->fetch()['c'];
+    if (!$hasSyncProntuario) {
+        $pdo->exec("CREATE TABLE sincronizzazioni_prontuario (
+            id TINYINT NOT NULL PRIMARY KEY,
+            ultima_sync DATETIME NULL,
+            stato VARCHAR(20) NOT NULL DEFAULT 'mai',
+            righe_atc INT NOT NULL DEFAULT 0,
+            righe_farmaci INT NOT NULL DEFAULT 0,
+            collegamenti_atc INT NOT NULL DEFAULT 0,
+            messaggio VARCHAR(255) NOT NULL DEFAULT '',
+            updated_at DATETIME NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $pdo->exec("INSERT IGNORE INTO sincronizzazioni_prontuario (id, stato) VALUES (1, 'mai')");
+        $messages[] = 'Aggiunta stato sincronizzazione Prontuario.';
+    }
+
     // Migrazione: colonna attivo su utenti (install precedenti)
     $hasAttivo = $pdo->query("SELECT COUNT(*) c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{$c['name']}' AND TABLE_NAME = 'utenti' AND COLUMN_NAME = 'attivo'")->fetch()['c'];
     if (!$hasAttivo) {

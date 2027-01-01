@@ -291,14 +291,22 @@ if ($method === 'GET' && $action === 'disponibilita') {
         $appsPerData[$a['data']][] = $a;
     }
 
-    // Indisponibilità dei medici (ferie, assenze): nessuno slot in quelle date
+    // Indisponibilità solo nel periodo richiesto: evita di leggere tutto lo storico.
+    $st = $pdo->prepare('SELECT medico_id, data_inizio, data_fine
+                         FROM indisponibilita
+                         WHERE data_fine >= ? AND data_inizio <= ?');
+    $st->execute([$from, $to]);
     $unav = [];
-    foreach ($pdo->query('SELECT medico_id, data_inizio, data_fine FROM indisponibilita') as $i) {
+    foreach ($st->fetchAll() as $i) {
         $unav[(int)$i['medico_id']][] = $i;
     }
 
-    // Fasce orarie configurate
+    // Indice delle fasce per stanza/giorno: elimina array_filter nidificati per ogni medico/slot.
     $fasce = $pdo->query('SELECT stanza, giorno_settimana, ora_inizio, ora_fine, specialita_id, medico_id FROM stanze_fasce')->fetchAll();
+    $fasceByRoomDay = [];
+    foreach ($fasce as $fascia) {
+        $fasceByRoomDay[(int)$fascia['stanza']][(int)$fascia['giorno_settimana']][] = $fascia;
+    }
 
     $oggi = date('Y-m-d');
     $adesso = time();
@@ -317,8 +325,7 @@ if ($method === 'GET' && $action === 'disponibilita') {
             }
             if ($inUnav) continue;
             foreach ([1, 2, 3] as $room) {
-                $fasceRoom = array_values(array_filter($fasce,
-                    fn($f) => (int)$f['stanza'] === $room && (int)$f['giorno_settimana'] === $weekday));
+                $fasceRoom = $fasceByRoomDay[$room][$weekday] ?? [];
                 if ($fasceRoom) {
                     $windows = array_values(array_filter($fasceRoom, fn($f) =>
                         (!$f['specialita_id'] || (int)$f['specialita_id'] === (int)$m['specialita_id']) &&

@@ -70,6 +70,21 @@ function str_field(array $src, string $key, string $default = ''): string {
     return trim((string)($src[$key] ?? $default));
 }
 
+function valida_farmaci_prontuario(PDO $pdo, array $farmaci): array {
+    $validi = [];
+    foreach ($farmaci as $farmaco) {
+        $prodotto = trim((string)($farmaco['prodotto'] ?? ''));
+        if ($prodotto === '') continue;
+        $st = $pdo->prepare('SELECT COUNT(*) c FROM prodotti WHERE LOWER(nome)=LOWER(?)');
+        $st->execute([$prodotto]);
+        if (!(int)$st->fetch()['c']) {
+            fail('Prodotto non presente nel Prontuario: ' . $prodotto);
+        }
+        $validi[] = $farmaco;
+    }
+    return $validi;
+}
+
 function int_field(array $src, string $key, ?int $default = null): ?int {
     $v = $src[$key] ?? null;
     if ($v === null || $v === '') return $default;
