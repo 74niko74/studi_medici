@@ -329,7 +329,7 @@ try {
         'Reumatologia', 'Chirurgia', 'Odontoiatria', 'Medicina del lavoro',
         // altre ambulatoriali tra le più richieste
         'Allergologia', 'Angiologia', 'Nefrologia', 'Geriatria',
-        'Malattie infettive e tropicali', 'Medicina sportiva',
+        'Diabetologia', 'Medicina sportiva',
         'Medicina fisica e riabilitativa', 'Neuropsichiatria infantile',
     ];
     $ins = $pdo->prepare('INSERT IGNORE INTO specialita (nome) VALUES (?)');
@@ -343,24 +343,16 @@ try {
     $specId = [];
     foreach ($pdo->query('SELECT id, nome FROM specialita') as $r) $specId[$r['nome']] = (int)$r['id'];
 
-    // 4) Utenti iniziali con password generate una sola volta
+    // 4) Utenti iniziali: solo segreteria e superamministratore.
     $generatedCredentials = [];
-    if ($pdo->query('SELECT COUNT(*) c FROM utenti')->fetch()['c'] == 0) {
-        $ins = $pdo->prepare('INSERT INTO utenti (username, password_hash, ruolo, nome_completo, specialita_id) VALUES (?,?,?,?,?)');
-        $segreteriaPassword = bin2hex(random_bytes(10));
+    $st = $pdo->prepare('SELECT id FROM utenti WHERE username = ?');
+    $st->execute(['segreteria']);
+    if (!$st->fetchColumn()) {
+        $segreteriaPassword = getenv('STUDIO_SEGRETERIA_PASSWORD') ?: 'segreteria2027!';
+        $ins = $pdo->prepare('INSERT INTO utenti (username, password_hash, ruolo, nome_completo, specialita_id, attivo) VALUES (?,?,?,?,?,1)');
         $ins->execute(['segreteria', password_hash($segreteriaPassword, PASSWORD_DEFAULT), 'segreteria', 'Segreteria Studio', null]);
         $generatedCredentials['segreteria'] = $segreteriaPassword;
-        $medici = [
-            ['dr.rossi',  'Dr. Marco Rossi',    'Neurologia'],
-            ['dr.ssa.bianchi', 'Dr.ssa Laura Bianchi', 'Dermatologia'],
-            ['dr.verdi',  'Dr. Giulio Verdi',   'Ginecologia'],
-        ];
-        foreach ($medici as $m) {
-            $password = bin2hex(random_bytes(10));
-            $ins->execute([$m[0], password_hash($password, PASSWORD_DEFAULT), 'medico', $m[1], $specId[$m[2]]]);
-            $generatedCredentials[$m[0]] = $password;
-        }
-        $messages[] = 'Utenti iniziali creati con password casuali. Salva ora le credenziali mostrate di seguito.';
+        $messages[] = 'Creato utente segreteria.';
     }
 
     // Account superamministratore per gestione accordi e contabilità.
@@ -376,39 +368,7 @@ try {
         $messages[] = 'Creato utente superamministratore per accordi commerciali e contabilità.';
     }
 
-    // 5) Prontuario farmaci
-    if ($pdo->query('SELECT COUNT(*) c FROM prodotti')->fetch()['c'] == 0) {
-        $farmaci = [
-            ['Tachipirina', 'Paracetamolo'], ['Oki', 'Ketoprofene'], ['Brufen', 'Ibuprofene'],
-            ['Augmentin', 'Amoxicillina + Ac. clavulanico'], ['Zinnat', 'Cefuroxima'],
-            ['Cardiline', 'Lercanidipina'], ['Concor', 'Bisoprololo'], ['Lasix', 'Furosemide'],
-            ['Coversyl', 'Perindopril'], ['Torvalipin', 'Atorvastatina'],
-            ['Zoloft', 'Sertralina'], ['Cipralex', 'Escitalopram'], ['Xanax', 'Alprazolam'],
-            ['Neurotop', 'Topiramato'], ['Tegretol', 'Carbamazepina'], ['Depakin', 'Acido valproico'],
-            ['Timonil', 'Oxcarbazepina'], ['Aflodac', 'Esomeprazolo'], ['Omeprazolo generico', 'Omeprazolo'],
-            ['Gaviscon', 'Algine e anticidi'], ['Diflucan', 'Fluconazolo'], ['Clotrimazolo AE', 'Clotrimazolo'],
-            ['Fucidin', 'Acido fusidico'], ['Neoxide', 'Ossitetraciclina'], ['Cerottolo PEG', 'Macrogol'],
-            ['Estradiolo gel', 'Estradiolo'], ['Ovestin', 'Estriolo'], ['Nuvaring', 'Anello vaginale combinato'],
-            ['Xyzal', 'Levocetirizina'], ['Ventolin', 'Salbutamolo'],
-        ];
-        $ins = $pdo->prepare('INSERT IGNORE INTO prodotti (nome, principio_attivo) VALUES (?,?)');
-        foreach ($farmaci as $f) $ins->execute($f);
-        $messages[] = 'Prontuario farmaci caricato (' . count($farmaci) . ' prodotti).';
-    }
-
-    // 6) Pazienti di esempio
-    if ($pdo->query('SELECT COUNT(*) c FROM pazienti')->fetch()['c'] == 0) {
-        $ins = $pdo->prepare('INSERT INTO pazienti (specialita_id, nome, cognome, indirizzo, telefono) VALUES (?,?,?,?,?)');
-        $esempi = [
-            ['Neurologia', 'Anna', 'Conti', 'Via Roma 10, Napoli', '081 1234567'],
-            ['Neurologia', 'Paolo', 'Esposito', 'Via Toledo 55, Napoli', '331 2233445'],
-            ['Dermatologia', 'Maria', ' Russo', 'Corso Umberto 8, Napoli', '348 5566778'],
-            ['Ginecologia', 'Sara', 'De Luca', 'Via Toledo 100, Napoli', '320 9988776'],
-            ['Cardiologia', 'Luigi', 'Ferrara', 'Via A. Diaz 22, Napoli', '339 1122334'],
-        ];
-        foreach ($esempi as $e) $ins->execute([$specId[$e[0]], $e[1], trim($e[2]), $e[3], $e[4]]);
-        $messages[] = 'Pazienti di esempio inseriti.';
-    }
+    // Nessun dato demo di prodotti o pazienti viene inserito durante l'installazione.
 
     $done = true;
 } catch (Throwable $ex) {
